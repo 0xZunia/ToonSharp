@@ -1,84 +1,242 @@
-Original link: https://github.com/johannschopplich/toon/blob/main/SPEC.md
+# TOON Specification
 
-# TOON Specification (v1.2)
+## Token-Oriented Object Notation
 
-Status: Draft, normative where indicated. This version specifies both encoding (producer behavior) and decoding (parser behavior).
+**Version:** 1.4
 
-- Normative statements use RFC 2119/8174 keywords: MUST, MUST NOT, SHOULD, SHOULD NOT, MAY.
-- Audience: implementers of encoders/decoders/validators; tool authors; practitioners embedding TOON in LLM prompts.
+**Date:** 2025-11-05
 
-Changelog:
-- v1.2:
-  - Centralized decoding rules (primitives, keys) and strict-mode checklist.
-  - Made header grammar normative and clarified delimiter scoping.
-  - Tightened strict-mode indentation (exact multiples; tabs error).
-  - Defined blank-line and trailing-newline decoding behavior with explicit skipping rules outside arrays.
-  - Clarified hyphen-based quoting: "-" or any string starting with "-" MUST be quoted.
-  - Clarified BigInt normalization (quoted string when out of safe range).
-  - Unified root-form detection and row/key disambiguation language; disambiguation uses first unquoted delimiter vs colon.
-  - Introduced "document delimiter" vs "active delimiter" terminology.
-- v1.1: Made decoding behavior normative; added strict-mode rules, delimiter-aware parsing, and reference algorithms; decoder options (indent, strict).
-- v1: Initial encoding, normalization, and conformance rules.
+**Status:** Working Draft
 
-Scope:
-- Defines the data model, encoding normalization (reference JS/TS), concrete syntax, decoding semantics, and conformance requirements for producing and consuming TOON.
+**Author:** Johann Schopplich ([@johannschopplich](https://github.com/johannschopplich))
+
+**License:** MIT
+
+**Original:** https://github.com/toon-format/spec/blob/v1.4.0/SPEC.md
+
+---
+
+## Abstract
+
+Token-Oriented Object Notation (TOON) is a line-oriented, indentation-based text format that encodes the JSON data model with explicit structure and minimal quoting. Arrays declare their length and an optional field list once; rows use a single active delimiter (comma, tab, or pipe). Objects use indentation instead of braces; strings are quoted only when required. This specification defines TOON’s concrete syntax, canonical number formatting, delimiter scoping, and strict‑mode validation, and sets conformance requirements for encoders, decoders, and validators. TOON provides a compact, deterministic representation of structured data and is particularly efficient for arrays of uniform objects.
+
+## Status of This Document
+
+This document is a Working Draft v1.4 and may be updated, replaced, or obsoleted. Implementers should monitor the canonical repository at https://github.com/toon-format/spec for changes.
+
+This specification is stable for implementation but not yet finalized. Breaking changes are unlikely but possible before v2.0.
+
+## Normative References
+
+**[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC 2119, March 1997.
+https://www.rfc-editor.org/rfc/rfc2119
+
+**[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC 8174, May 2017.
+https://www.rfc-editor.org/rfc/rfc8174
+
+## Informative References
+
+**[RFC8259]** Bray, T., Ed., "The JavaScript Object Notation (JSON) Data Interchange Format", STD 90, RFC 8259, December 2017.
+https://www.rfc-editor.org/rfc/rfc8259
+
+**[RFC4180]** Shafranovich, Y., "Common Format and MIME Type for Comma-Separated Values (CSV) Files", RFC 4180, October 2005.
+https://www.rfc-editor.org/rfc/rfc4180
+
+**[RFC5234]** Crocker, D., Ed., and P. Overell, "Augmented BNF for Syntax Specifications: ABNF", STD 68, RFC 5234, January 2008.
+https://www.rfc-editor.org/rfc/rfc5234
+
+**[RFC6838]** Freed, N., Klensin, J., and T. Hansen, "Media Type Specifications and Registration Procedures", BCP 13, RFC 6838, January 2013.
+https://www.rfc-editor.org/rfc/rfc6838
+
+**[YAML]** Ben-Kiki, O., Evans, C., and I. döt Net, "YAML Ain't Markup Language (YAML™) Version 1.2", 3rd Edition, October 2021.
+https://yaml.org/spec/1.2.2/
+
+**[UNICODE]** The Unicode Consortium, "The Unicode Standard", Version 15.1, September 2023.
+https://www.unicode.org/versions/Unicode15.1.0/
+
+**[ISO8601]** ISO 8601:2019, "Date and time — Representations for information interchange".
+https://www.iso.org/standard/70907.html
+
+## Table of Contents
+
+- [Introduction](#introduction)
+1. [Terminology and Conventions](#1-terminology-and-conventions)
+2. [Data Model](#2-data-model)
+3. [Encoding Normalization (Reference Encoder)](#3-encoding-normalization-reference-encoder)
+4. [Decoding Interpretation (Reference Decoder)](#4-decoding-interpretation-reference-decoder)
+5. [Concrete Syntax and Root Form](#5-concrete-syntax-and-root-form)
+6. [Header Syntax (Normative)](#6-header-syntax-normative)
+7. [Strings and Keys](#7-strings-and-keys)
+8. [Objects](#8-objects)
+9. [Arrays](#9-arrays)
+10. [Objects as List Items](#10-objects-as-list-items)
+11. [Delimiters](#11-delimiters)
+12. [Indentation and Whitespace](#12-indentation-and-whitespace)
+13. [Conformance and Options](#13-conformance-and-options)
+14. [Strict Mode Errors and Diagnostics (Authoritative Checklist)](#14-strict-mode-errors-and-diagnostics-authoritative-checklist)
+15. [Security Considerations](#15-security-considerations)
+16. [Internationalization](#16-internationalization)
+17. [Interoperability and Mappings (Informative)](#17-interoperability-and-mappings-informative)
+18. [IANA Considerations](#18-iana-considerations)
+19. [TOON Core Profile (Normative Subset)](#19-toon-core-profile-normative-subset)
+20. [Versioning and Extensibility](#20-versioning-and-extensibility)
+21. [Intellectual Property Considerations](#21-intellectual-property-considerations)
+
+**Appendices:**
+- [Appendix A: Examples (Informative)](#appendix-a-examples-informative)
+- [Appendix B: Parsing Helpers (Informative)](#appendix-b-parsing-helpers-informative)
+- [Appendix C: Test Suite and Compliance (Informative)](#appendix-c-test-suite-and-compliance-informative)
+- [Appendix D: Document Changelog (Informative)](#appendix-d-document-changelog-informative)
+- [Appendix E: Acknowledgments and License](#appendix-e-acknowledgments-and-license)
+- [Appendix F: Cross-check With Reference Behavior (Informative)](#appendix-f-cross-check-with-reference-behavior-informative)
+- [Appendix G: Host Type Normalization Examples (Informative)](#appendix-g-host-type-normalization-examples-informative)
+
+## Introduction (Informative)
+
+### Purpose and scope
+
+TOON (Token-Oriented Object Notation) is a line-oriented, indentation-based text format that encodes the JSON data model with explicit structure and minimal quoting. It is designed as a compact, deterministic representation of structured data, particularly well-suited to arrays of uniform objects. TOON is often used as a translation layer: produce data as JSON in code, encode to TOON for downstream consumption (e.g., LLM prompts), and decode back to JSON if needed.
+
+### Applicability and non‑goals
+
+Use TOON when:
+- arrays of objects share the same fields (uniform tabular data),
+- deterministic, minimally quoted text is desirable,
+- explicit lengths and fixed row widths help detect truncation or malformed data,
+- you want unambiguous, human-readable structure without repeating keys.
+
+TOON is not intended to replace:
+- JSON for non-uniform or deeply nested structures where repeated keys are not dominant,
+- CSV for flat, strictly tabular data where maximum compactness is required and nesting is not needed,
+- general-purpose storage or public APIs. TOON carries the JSON data model; it is a transport/authoring format with explicit structure, not an extended type system or schema language.
+
+Out of scope:
+- comments and annotations,
+- alternative number systems or locale-specific formatting,
+- user-defined escape sequences or control directives.
+
+### Relationship to JSON, CSV, and YAML (Informative)
+
+- **JSON**: TOON preserves the JSON data model. It is more compact for uniform arrays of objects by declaring length and fields once. For non-uniform or deeply nested data, JSON may be more efficient.
+- **CSV/TSV**: CSV is typically more compact for flat tables but lacks nesting and type awareness. TOON adds explicit lengths, per-array delimiter scoping, field lists, and deterministic quoting, while remaining lightweight.
+- **YAML**: TOON uses indentation and hyphen markers but is more constrained and deterministic: no comments, explicit array headers with lengths, fixed quoting rules, and a narrow escape set.
+
+### Example (Informative)
+
+```
+users[2]{id,name,role}:
+  1,Alice,admin
+  2,Bob,user
+```
+
+### Document roadmap
+
+Normative rules are organized as follows:
+- Data model and canonical number form (§2); normalization on encode (§3); decoding interpretation (§4).
+- Concrete syntax, including root-form determination (§5) and header syntax (§6).
+- Strings and keys (§7); objects (§8); arrays and their sub-forms (§9); objects as list items (§10); delimiter rules (§11).
+- Indentation and whitespace (§12); conformance and options (§13).
+- Strict-mode errors (authoritative checklist) (§14).
+
+Appendices are informative unless stated otherwise and provide examples, parsing helpers, and implementation guidance.
 
 ## 1. Terminology and Conventions
 
+### 1.1 Use of RFC2119 Keywords and Normativity
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC2119] and [RFC8174] when, and only when, they appear in all capitals, as shown here.
+
+Audience: implementers of encoders/decoders/validators; tool authors; practitioners embedding TOON in LLM prompts.
+
+All normative text in this specification is contained in Sections 1-16 and Section 19. All appendices are informative except where explicitly marked normative. Examples throughout this document are informative unless explicitly stated otherwise.
+
+Implementations that fail to conform to any MUST or REQUIRED level requirement are non-conformant. Implementations that conform to all MUST and REQUIRED level requirements but fail to conform to SHOULD or RECOMMENDED level requirements are said to be "not fully conformant" but are still considered conformant.
+
+### 1.2 Core Concepts
+
 - TOON document: A sequence of UTF-8 text lines formatted according to this spec.
 - Line: A sequence of non-newline characters terminated by LF (U+000A) in serialized form. Encoders MUST use LF.
+
+### 1.3 Structural Terms
+
 - Indentation level (depth): Leading indentation measured in fixed-size space units (indentSize). Depth 0 has no indentation.
 - Indentation unit (indentSize): A fixed number of spaces per level (default 2). Tabs MUST NOT be used for indentation.
+
+### 1.4 Array Terms
+
 - Header: The bracketed declaration for arrays, optionally followed by a field list, and terminating with a colon; e.g., key[3]: or items[2]{a,b}:.
 - Field list: Brace-enclosed, delimiter-separated list of field names for tabular arrays: {f1<delim>f2}.
 - List item: A line beginning with "- " at a given depth representing an element in an expanded array.
+- Length marker: Optional "#" prefix for array lengths in headers, e.g., [#3]. Decoders MUST accept and ignore it semantically.
+
+### 1.5 Delimiter Terms
+
 - Delimiter: The character used to separate array/tabular values: comma (default), tab (HTAB, U+0009), or pipe ("|").
 - Document delimiter: The encoder-selected delimiter used for quoting decisions outside any array scope (default comma).
-- Active delimiter: The delimiter declared by the closest array header in scope, used to split inline primitive arrays and tabular rows under that header; it also governs quoting decisions for values within that array’s scope.
-- Length marker: Optional "#" prefix for array lengths in headers, e.g., [#3]. Decoders MUST accept and ignore it semantically.
+- Active delimiter: The delimiter declared by the closest array header in scope, used to split inline primitive arrays and tabular rows under that header; it also governs quoting decisions for values within that array's scope.
+
+### 1.6 Type Terms
+
 - Primitive: string, number, boolean, or null.
-- Object: Mapping from string keys to JsonValue.
-- Array: Ordered sequence of JsonValue.
-- JsonValue: Primitive | Object | Array.
+- Object: Mapping from string keys to `JsonValue`.
+- Array: Ordered sequence of `JsonValue`.
+- `JsonValue`: Primitive | Object | Array.
+
+### 1.7 Conformance Terms
+
 - Strict mode: Decoder mode that enforces counts, indentation, and delimiter consistency; also rejects invalid escapes and missing colons (default: true).
 
-Notation:
+### 1.8 Notation
+
 - Regular expressions appear in slash-delimited form.
 - ABNF snippets follow RFC 5234; HTAB means the U+0009 character.
-- Examples are informative unless stated otherwise.
 
 ## 2. Data Model
 
 - TOON models data as:
-  - JsonPrimitive: string | number | boolean | null
-  - JsonObject: { [string]: JsonValue }
-  - JsonArray: JsonValue[]
+  - `JsonPrimitive`: string | number | boolean | null
+  - `JsonObject`: { [string]: `JsonValue` }
+  - `JsonArray`: `JsonValue`[]
 - Ordering:
   - Array order MUST be preserved.
   - Object key order MUST be preserved as encountered by the encoder.
-- Numbers (encoding):
-  - -0 MUST be normalized to 0.
-  - Finite numbers MUST be rendered without scientific notation (e.g., 1e6 → 1000000; 1e-6 → 0.000001).
+- Numbers (canonical form for encoding):
+  - Encoders MUST emit numbers in canonical decimal form:
+    - No exponent notation (e.g., 1e6 MUST be rendered as 1000000; 1e-6 as 0.000001).
+    - No leading zeros except for the single digit "0" (e.g., "05" is not canonical).
+    - No trailing zeros in the fractional part (e.g., 1.5000 MUST be rendered as 1.5).
+    - If the fractional part is zero after normalization, emit as an integer (e.g., 1.0 → 1).
+    - -0 MUST be normalized to 0.
+  - Encoders MUST emit sufficient precision to ensure round-trip fidelity within the encoder's host environment: decode(encode(x)) MUST equal x.
+  - If the encoder's host environment cannot represent a numeric value without loss (e.g., arbitrary-precision decimals or integers exceeding the host's numeric range), the encoder MAY:
+    - Emit a quoted string containing the exact decimal representation to preserve value fidelity, OR
+    - Emit a canonical number that round-trips to the host's numeric approximation (losing precision), provided it conforms to the canonical formatting rules above.
+  - Encoders SHOULD provide an option to choose lossless stringification for out-of-range numbers.
+- Numbers (decoding):
+  - Decoders MUST accept decimal and exponent forms on input (e.g., 42, -3.14, 1e-6, -1E+9).
+  - Decoders MUST treat tokens with forbidden leading zeros (e.g., "05", "0001") as strings, not numbers.
+  - If a decoded numeric token is not representable in the host's default numeric type without loss, implementations MAY:
+    - Return a higher-precision numeric type (e.g., arbitrary-precision integer or decimal), OR
+    - Return a string, OR
+    - Return an approximate numeric value if that is the documented policy.
+  - Implementations MUST document their policy for handling out-of-range or non-representable numbers. A lossless-first policy is RECOMMENDED for libraries intended for data interchange or validation.
 - Null: Represented as the literal null.
 
 ## 3. Encoding Normalization (Reference Encoder)
 
-The reference encoder normalizes non-JSON values to the data model:
+Encoders MUST normalize non-JSON values to the JSON data model before encoding:
 
 - Number:
-  - Finite → number (non-exponential). -0 → 0.
+  - Finite → number (canonical decimal form per Section 2). -0 → 0.
   - NaN, +Infinity, -Infinity → null.
-  - Implementations MUST ensure decimal rendering does not use exponent notation.
-- BigInt (JavaScript):
-  - If within Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER → converted to number.
-  - Otherwise → converted to a decimal string (e.g., "9007199254740993") and encoded as a string (quoted because it is numeric-like).
-- Date → ISO string (e.g., "2025-01-01T00:00:00.000Z").
-- Set → array by iterating entries and normalizing each element.
-- Map → object using String(key) for keys and normalizing values.
-- Plain object → own enumerable string keys in encounter order; values normalized recursively.
-- Function, symbol, undefined, or unrecognized types → null.
+- Non-JSON types MUST be normalized to the JSON data model (object, array, string, number, boolean, or null) before encoding. The mapping from host-specific types to JSON model is implementation-defined and MUST be documented.
+- Examples of host-type normalization (non-normative):
+  - Date/time objects → ISO 8601 string representation.
+  - Set-like collections → array.
+  - Map-like collections → object (with string keys).
+  - Undefined, function, symbol, or unrecognized types → null.
 
-Note: Other language ports SHOULD apply analogous normalization consistent with this spec’s data model and encoding rules.
+See Appendix G for non-normative language-specific examples (Go, JavaScript, Python, Rust).
 
 ## 4. Decoding Interpretation (Reference Decoder)
 
@@ -93,6 +251,10 @@ Decoders map text tokens to host values:
     - MUST accept standard decimal and exponent forms (e.g., 42, -3.14, 1e-6, -1E+9).
     - MUST treat tokens with forbidden leading zeros (e.g., "05", "0001") as strings (not numbers).
     - Only finite numbers are expected from conforming encoders.
+    - Decoding examples:
+      - `"1.5000"` → numeric value `1.5` (trailing zeros in fractional part are accepted)
+      - `"-1E+03"` → numeric value `-1000` (exponent forms are accepted)
+      - `"-0"` → numeric value `0` (negative zero decodes to zero; most host environments do not distinguish -0 from 0)
   - Otherwise → string.
 - Keys:
   - Decoded as strings (quoted keys MUST be unescaped per Section 7.1).
@@ -113,9 +275,15 @@ TOON is a deterministic, line-oriented, indentation-based notation.
     - Otherwise: expanded list items: key[N<delim?>]: with "- …" items (see Sections 9.4 and 10).
 - Root form discovery:
   - If the first non-empty depth-0 line is a valid root array header per Section 6 (must include a colon), decode a root array.
-  - Else if the document has exactly one non-empty line and it is neither a valid array header nor a key-value line (quoted or unquoted key), decode a single primitive.
+  - Else if the document has exactly one non-empty line and it is neither a valid array header nor a key-value line (quoted or unquoted key), decode a single primitive (examples: `hello`, `42`, `true`).
   - Otherwise, decode an object.
-  - In strict mode, multiple non-key/value non-header lines at depth 0 is invalid.
+  - An empty document (no non-empty lines after ignoring trailing newline(s) and ignorable blank lines) decodes to an empty object `{}`.
+  - In strict mode, if there are two or more non-empty depth-0 lines that are neither headers nor key-value lines, the document is invalid. Example of invalid input (strict mode):
+    ```
+    hello
+    world
+    ```
+    This would be two primitives at root depth, which is not a valid TOON document structure.
 
 ## 6. Header Syntax (Normative)
 
@@ -141,13 +309,22 @@ Spacing and delimiters:
 - The active delimiter declared by the bracket segment applies to:
   - splitting inline primitive arrays on that header line,
   - splitting tabular field names in "{…}",
-  - splitting all rows/items within the header’s scope,
+  - splitting all rows/items within the header's scope,
   - unless a nested header changes it.
 - The same delimiter symbol declared in the bracket MUST be used in the fields segment and in all row/value splits in that scope.
 - Absence of a delimiter symbol in a bracket segment ALWAYS means comma, regardless of any parent header.
 
 Normative header grammar (ABNF):
 ```
+; Core rules from RFC 5234
+ALPHA  = %x41-5A / %x61-7A   ; A-Z / a-z
+DIGIT  = %x30-39             ; 0-9
+DQUOTE = %x22                ; "
+HTAB   = %x09                ; horizontal tab
+LF     = %x0A                ; line feed
+SP     = %x20                ; space
+
+; Header syntax
 bracket-seg   = "[" [ "#" ] 1*DIGIT [ delimsym ] "]"
 delimsym      = HTAB / "|"
 ; Field names are keys (quoted/unquoted) separated by the active delimiter
@@ -165,6 +342,10 @@ unquoted-key  = ( ALPHA / "_" ) *( ALPHA / DIGIT / "_" / "." )
 ; (Exact escaped-char repertoire is defined in Section 7.1)
 ; quoted-key   = DQUOTE *(escaped-char / safe-char) DQUOTE
 ```
+
+Note: The ABNF grammar above cannot enforce that the delimiter used in the fields segment (braces) matches the delimiter declared in the bracket segment. This equality requirement is normative per the prose in lines 311-312 above and MUST be enforced by implementations. Mismatched delimiters between bracket and brace segments MUST error in strict mode.
+
+Note: The grammar above specifies header syntax. TOON's grammar is deliberately designed to prioritize human readability and token efficiency over strict LR(1) parseability. This requires some context-sensitive parsing (particularly for tabular row disambiguation in Section 9.3), which is a deliberate design tradeoff. Reference implementations demonstrate that deterministic parsing is achievable with modest lookahead.
 
 Decoding requirements:
 - The bracket segment MUST parse as a non-negative integer length N.
@@ -209,8 +390,10 @@ Otherwise, the string MAY be emitted without quotes. Unicode, emoji, and strings
 ### 7.3 Key Encoding (Encoding)
 
 Object keys and tabular field names:
-- MAY be unquoted only if they match: ^[A-Za-z_][\w.]*$.
+- MAY be unquoted only if they match: ^[A-Za-z_][A-Za-z0-9_.]*$.
 - Otherwise, they MUST be quoted and escaped per Section 7.1.
+
+Keys requiring quoting per the above rules MUST be quoted in all contexts, including array headers (e.g., "my-key"[N]:).
 
 ### 7.4 Decoding Rules for Strings and Keys (Decoding)
 
@@ -243,6 +426,7 @@ Object keys and tabular field names:
   - Root arrays: [N<delim?>]: v1<delim>…
 - Decoding:
   - Split using the active delimiter declared by the header; non-active delimiters MUST NOT split values.
+  - When splitting inline arrays, empty tokens (including those surrounded by whitespace) decode to the empty string.
   - In strict mode, the number of decoded values MUST equal N; otherwise MUST error.
 
 ### 9.2 Arrays of Arrays (Primitives Only) — Expanded List
@@ -265,7 +449,7 @@ Tabular detection (encoding; MUST hold for all elements):
 - All values across these keys are primitives (no nested arrays/objects).
 
 When satisfied (encoding):
-- Header: key[N<delim?>]{f1<delim>f2<delim>…}: where field order is the first object’s key encounter order.
+- Header: key[N<delim?>]{f1<delim>f2<delim>…}: where field order is the first object's key encounter order.
 - Field names encoded per Section 7.3.
 - Rows: one line per object at depth +1 under the header; values are encoded primitives (Section 7) and joined by the active delimiter.
 - Root tabular arrays omit the key: [N<delim?>]{…}: followed by rows.
@@ -274,7 +458,7 @@ Decoding:
 - A tabular header declares the active delimiter and ordered field list.
 - Rows appear at depth +1 as delimiter-separated value lines.
 - Strict mode MUST enforce:
-  - Each row’s value count equals the field count.
+  - Each row's value count equals the field count.
   - The number of rows equals N.
 - Disambiguation at row depth (unquoted tokens):
   - Compute the first unquoted occurrence of the active delimiter and the first unquoted colon.
@@ -330,15 +514,15 @@ Decoding:
   - Tab: header includes HTAB inside brackets and braces (e.g., [N<TAB>], {a<TAB>b}); rows/inline arrays use tabs.
   - Pipe: header includes "|" inside brackets and braces; rows/inline arrays use "|".
 - Document vs Active delimiter:
-  - Encoders select a document delimiter (option) that influences quoting in contexts not governed by an array header (e.g., object values).
-  - Inside an array header’s scope, the active delimiter governs splitting and quoting of inline arrays and tabular rows for that array.
-  - Absence of a delimiter symbol in a header ALWAYS means comma for that array’s scope; it does not inherit from any parent.
+  - Encoders select a document delimiter (option) that influences quoting for all object values (key: value) throughout the document.
+  - Inside an array header's scope, the active delimiter governs splitting and quoting only for inline arrays and tabular rows that the header introduces. Object values (key: value) follow document-delimiter quoting rules regardless of array scope.
 - Delimiter-aware quoting (encoding):
-  - Within an array’s scope, strings containing the active delimiter MUST be quoted to avoid splitting.
-  - Outside any array scope, encoders SHOULD use the document delimiter to decide delimiter-aware quoting for values.
+  - Inline array values and tabular row cells: strings containing the active delimiter MUST be quoted to avoid splitting.
+  - Object values (key: value): encoders use the document delimiter to decide delimiter-aware quoting, regardless of whether the object appears within an array's scope.
   - Strings containing non-active delimiters do not require quoting unless another quoting condition applies (Section 7.2).
 - Delimiter-aware parsing (decoding):
   - Inline arrays and tabular rows MUST be split only on the active delimiter declared by the nearest array header.
+  - Splitting MUST preserve empty tokens; surrounding spaces are trimmed, and empty tokens decode to the empty string.
   - Strings containing the active delimiter MUST be quoted to avoid splitting; non-active delimiters MUST NOT cause splits.
   - Nested headers may change the active delimiter; decoding MUST use the delimiter declared by the nearest header.
   - If the bracket declares tab or pipe, the same symbol MUST be used in the fields segment and for splitting all rows/values in that scope.
@@ -358,7 +542,7 @@ Decoding:
     - Tabs used as indentation MUST error. Tabs are allowed in quoted strings and as the HTAB delimiter.
   - Non-strict mode:
     - Depth MAY be computed as floor(indentSpaces / indentSize).
-    - Tabs in indentation are non-conforming and MAY be accepted or rejected.
+    - Implementations MAY accept tab characters in indentation. Depth computation for tabs is implementation-defined. Implementations MUST document their tab policy.
   - Surrounding whitespace around tokens SHOULD be tolerated; internal semantics follow quoting rules.
   - Blank lines:
     - Outside arrays/tabular rows: decoders SHOULD ignore completely blank lines (do not create/close structures).
@@ -404,41 +588,86 @@ Options:
   - indent (default: 2 spaces)
   - strict (default: true)
 
-Note: Section 14 is authoritative for strict-mode errors; validators MAY add informative diagnostics for style and encoding invariants.
+Strict-mode errors are enumerated in §14; validators MAY add informative diagnostics for style and encoding invariants.
+
+### 13.1 Encoder Conformance Checklist
+
+Conforming encoders MUST:
+- [ ] Produce UTF-8 output with LF (U+000A) line endings (§5)
+- [ ] Use consistent indentation (default 2 spaces, no tabs) (§12)
+- [ ] Escape \\, ", \n, \r, \t in quoted strings; reject other escapes (§7.1)
+- [ ] Quote strings containing active delimiter, colon, or structural characters (§7.2)
+- [ ] Emit array lengths [N] matching actual item count (§6, §9)
+- [ ] Preserve object key order as encountered (§2)
+- [ ] Normalize numbers to non-exponential decimal form (§2)
+- [ ] Convert -0 to 0 (§2)
+- [ ] Convert NaN/±Infinity to null (§3)
+- [ ] Emit no trailing spaces or trailing newline (§12)
+
+### 13.2 Decoder Conformance Checklist
+
+Conforming decoders MUST:
+- [ ] Parse array headers per §6 (length, delimiter, optional fields)
+- [ ] Split inline arrays and tabular rows using active delimiter only (§11)
+- [ ] Unescape quoted strings with only valid escapes (§7.1)
+- [ ] Type unquoted primitives: true/false/null → booleans/null, numeric → number, else → string (§4)
+- [ ] Enforce strict-mode rules when strict=true (§14)
+- [ ] Accept and ignore optional # length marker (§6)
+- [ ] Preserve array order and object key order (§2)
+
+### 13.3 Validator Conformance Checklist
+
+Validators SHOULD verify:
+- [ ] Structural conformance (headers, indentation, list markers)
+- [ ] Whitespace invariants (no trailing spaces/newlines)
+- [ ] Delimiter consistency between headers and rows
+- [ ] Array length counts match declared [N]
+- [ ] All strict-mode requirements (§14)
 
 ## 14. Strict Mode Errors and Diagnostics (Authoritative Checklist)
 
-When strict mode is enabled (default), decoders MUST error on:
+When strict mode is enabled (default), decoders MUST error on the following conditions.
 
-- Array count mismatches:
-  - Inline primitive arrays: decoded value count ≠ declared N.
-  - List arrays: number of list items ≠ declared N.
-  - Tabular arrays: number of rows ≠ declared N.
-- Tabular row width mismatches:
-  - Any row’s value count ≠ field count.
+### 14.1 Array Count and Width Mismatches
+
+- Inline primitive arrays: decoded value count ≠ declared N.
+- List arrays: number of list items ≠ declared N.
+- Tabular arrays: number of rows ≠ declared N.
+- Tabular row width mismatches: any row's value count ≠ field count.
+
+### 14.2 Syntax Errors
+
 - Missing colon in key context.
 - Invalid escape sequences or unterminated strings in quoted tokens.
-- Indentation errors:
-  - Leading spaces not a multiple of indentSize.
-  - Any tab used in indentation.
-- Delimiter mismatch (e.g., rows joined by a different delimiter than declared), detected via width/count checks and header scope.
+- Delimiter mismatch (detected via width/count checks and header scope).
+
+### 14.3 Indentation Errors
+
+- Leading spaces not a multiple of indentSize.
+- Any tab used in indentation (tabs allowed in quoted strings and as HTAB delimiter).
+
+### 14.4 Structural Errors
+
 - Blank lines inside arrays/tabular rows.
-- Empty input (document with no non-empty lines after ignoring trailing newline(s) and ignorable blank lines outside arrays/tabular rows).
+
+For root-form rules, including handling of empty documents, see §5.
+
+### 14.5 Recommended Error Messages and Validator Diagnostics (Informative)
 
 Validators SHOULD additionally report:
 - Trailing spaces, trailing newlines (encoding invariants).
 - Headers missing delimiter marks when non-comma delimiter is in use.
 - Values violating delimiter-aware quoting rules.
 
-Recommended error messages (informative):
-- Missing colon after key
-- Unterminated string: missing closing quote
-- Invalid escape sequence: \x
-- Indentation must be an exact multiple of N spaces
-- Tabs are not allowed in indentation
-- Expected N tabular rows, but got M
-- Expected N list array items, but got M
-- Expected K values in row, but got L
+Recommended error messages:
+- "Missing colon after key"
+- "Unterminated string: missing closing quote"
+- "Invalid escape sequence: \x"
+- "Indentation must be an exact multiple of N spaces"
+- "Tabs are not allowed in indentation"
+- "Expected N tabular rows, but got M"
+- "Expected N list array items, but got M"
+- "Expected K values in row, but got L"
 
 ## 15. Security Considerations
 
@@ -457,22 +686,156 @@ Recommended error messages (informative):
 
 ## 17. Interoperability and Mappings (Informative)
 
-- JSON:
-  - TOON deterministically encodes JSON-compatible data (after normalization).
-  - Arrays of uniform objects map to CSV-like rows; other structures map to YAML-like nested forms.
-- CSV:
-  - TOON tabular sections generalize CSV with explicit lengths, field lists, and flexible delimiter choice.
-- YAML:
-  - TOON borrows indentation and list-item patterns but uses fewer quotes and explicit array headers.
+This section describes TOON's relationship with other serialization formats and provides guidance on conversion and interoperability.
 
-## 18. Media Type and File Extensions (Provisional)
+### 17.1 JSON Interoperability
 
-- Suggested media type: text/toon
-- Suggested file extension: .toon
-- Encoding: UTF-8
-- Line endings: LF (U+000A)
+TOON models the same data types as JSON [RFC8259]: objects, arrays, strings, numbers, booleans, and null. After normalization (Section 3), TOON can deterministically encode any JSON-compatible data structure.
 
-## 19. Examples (Informative)
+Round-trip Compatibility:
+
+JSON → TOON → JSON round-trips preserve all JSON values, with these normalization behaviors:
+- JavaScript-specific types (Date, Set, Map, BigInt) normalize per Section 3
+- NaN and ±Infinity normalize to null
+- -0 normalizes to 0
+- Object key order is preserved (as encountered)
+
+Example: JSON to TOON Conversion
+
+JSON input:
+```json
+{
+  "users": [
+    { "id": 1, "name": "Alice", "active": true },
+    { "id": 2, "name": "Bob", "active": false }
+  ],
+  "count": 2
+}
+```
+
+TOON output (tabular format):
+```
+users[2]{id,name,active}:
+  1,Alice,true
+  2,Bob,false
+count: 2
+```
+
+### 17.2 CSV Interoperability
+
+TOON's tabular format generalizes CSV [RFC4180] with several enhancements:
+
+Advantages over CSV:
+- Explicit array length markers enable validation
+- Field names declared in header (no separate header row)
+- Supports nested structures (CSV is flat-only)
+- Three delimiter options (comma/tab/pipe) vs CSV's comma-only
+- Type-aware encoding (primitives, not just strings)
+
+Example: CSV to TOON Conversion
+
+CSV input:
+```csv
+id,name,price
+A1,Widget,9.99
+B2,Gadget,14.50
+```
+
+TOON equivalent:
+```
+items[2]{id,name,price}:
+  A1,Widget,9.99
+  B2,Gadget,14.5
+```
+
+Conversion Guidelines:
+- CSV headers map to TOON field names
+- CSV data rows map to TOON tabular rows
+- CSV string escaping (double-quotes) maps to TOON quoting rules
+- CSV row count can be added as array length marker
+
+### 17.3 YAML Interoperability
+
+TOON shares YAML's indentation-based structure but differs significantly in syntax:
+
+Similarities:
+- Indentation for nesting
+- List items with hyphen markers (- )
+- Minimal quoting for simple values
+
+Differences:
+- TOON requires explicit array headers with lengths
+- TOON uses colon-space for key-value (no other separators)
+- TOON has no comment syntax (YAML has #)
+- TOON is deterministic (YAML allows multiple representations)
+
+Example: YAML to TOON Conversion
+
+YAML input:
+```yaml
+server:
+  host: localhost
+  port: 8080
+  tags:
+    - web
+    - api
+```
+
+TOON equivalent:
+```
+server:
+  host: localhost
+  port: 8080
+  tags[2]: web,api
+```
+
+## 18. IANA Considerations
+
+### 18.1 Media Type Registration
+
+This specification does not request IANA registration at this time, as the format is still in Working Draft status. When this specification reaches Candidate Standard status (per the criteria in "Status of This Document"), formal media type registration will be requested following the procedures defined in [RFC6838].
+
+### 18.2 Provisional Media Type
+
+The following provisional media type designation is RECOMMENDED for experimental implementations:
+
+Type name: text
+
+Subtype name: toon (provisional, not IANA-registered)
+
+Required parameters: None
+
+Optional parameters:
+- charset: Although TOON is always UTF-8, the charset parameter MAY be specified as "charset=utf-8". If absent, UTF-8 MUST be assumed.
+
+Encoding considerations: 8-bit. TOON documents are UTF-8 encoded text with LF (U+000A) line endings.
+
+Security considerations: See Section 15.
+
+Interoperability considerations: See Section 17.
+
+Published specification: This document.
+
+Applications: LLM-based applications, prompt engineering tools, data serialization for AI contexts, configuration management systems.
+
+Fragment identifier considerations: None defined.
+
+Additional information:
+- File extension: .toon
+- Macintosh file type code: TEXT
+- Contact: See Appendix E (Author section)
+
+Intended usage: COMMON (upon standardization)
+
+Restrictions on usage: None
+
+Change controller: Community-maintained. See repository at https://github.com/toon-format/spec
+
+### 18.3 Implementation Status
+
+Implementers SHOULD be aware that the media type designation `text/toon` is provisional and MAY be subject to change before formal IANA registration. Early implementers are encouraged to monitor the specification repository for updates.
+
+## Appendix A: Examples (Informative)
 
 Objects:
 ```
@@ -536,12 +899,10 @@ items[1]:
 
 Delimiter variations:
 ```
-# Tab delimiter
 items[2	]{sku	name	qty	price}:
   A1	Widget	2	9.99
   B2	Gadget	1	14.5
 
-# Pipe delimiter
 tags[3|]: reading|gaming|coding
 ```
 
@@ -560,18 +921,71 @@ links[2]{id,url}:
   2,"https://example.com?q=a:b"
 ```
 
-## 20. Parsing Helpers (Informative)
+Error cases (invalid TOON):
+```
+key value
+
+name: "bad\xescapse"
+
+items[1]:
+   - value
+
+items[3]{id,name}:
+  1,Alice
+  2,Bob
+
+tags[5]: a,b,c
+```
+
+Edge cases:
+```
+name: ""
+
+tags[0]:
+
+version: "123"
+enabled: "true"
+
+root:
+  level1:
+    level2:
+      level3:
+        items[2]{id,val}:
+          1,a
+          2,b
+
+message: Hello 世界 👋
+tags[3]: 🎉,🎊,🎈
+
+bignum: 9007199254740992
+decimal: 0.3333333333333333
+```
+
+Quoted keys with arrays (keys requiring quoting per Section 7.3):
+```
+"my-key"[3]: 1,2,3
+
+"x-items"[2]{id,name}:
+  1,Ada
+  2,Bob
+
+"x-items"[2]:
+  - id: 1
+  - id: 2
+```
+
+## Appendix B: Parsing Helpers (Informative)
 
 These sketches illustrate structure and common decoding helpers. They are informative; normative behavior is defined in Sections 4–12 and 14.
 
-### 20.1 Decoding Overview
+### B.1 Decoding Overview
 
 - Split input into lines; compute depth from leading spaces and indent size (Section 12).
 - Skip ignorable blank lines outside arrays/tabular rows (Section 12).
 - Decide root form per Section 5.
 - For objects at depth d: process lines at depth d; for arrays at depth d: read rows/list items at depth d+1.
 
-### 20.2 Array Header Parsing
+### B.2 Array Header Parsing
 
 - Locate the first "[ … ]" segment on the line; parse:
   - Optional leading "#" marker (ignored semantically).
@@ -582,7 +996,7 @@ These sketches illustrate structure and common decoding helpers. They are inform
 - Return the header (key?, length, delimiter, fields?, hasLengthMarker) and any inline values after the colon.
 - Absence of a delimiter symbol in the bracket segment ALWAYS means comma for that header (no inheritance).
 
-### 20.3 parseDelimitedValues
+### B.3 parseDelimitedValues
 
 - Iterate characters left-to-right while maintaining a current token and an inQuotes flag.
 - On a double quote, toggle inQuotes.
@@ -590,14 +1004,15 @@ These sketches illustrate structure and common decoding helpers. They are inform
 - Only split on the active delimiter when not in quotes (unquoted occurrences).
 - Trim surrounding spaces around each token. Empty tokens decode to empty string.
 
-### 20.4 Primitive Token Parsing
+### B.4 Primitive Token Parsing
 
 - If token starts with a quote, it MUST be a properly quoted string (no trailing characters after the closing quote). Unescape using only the five escapes; otherwise MUST error.
 - Else if token is true/false/null → boolean/null.
 - Else if token is numeric without forbidden leading zeros and finite → number.
+  - Examples: `"1.5000"` → `1.5`, `"-1E+03"` → `-1000`, `"-0"` → `0` (host normalization applies)
 - Else → string.
 
-### 20.5 Object and List Item Parsing
+### B.5 Object and List Item Parsing
 
 - Key-value line: parse a key up to the first colon; missing colon → MUST error. The remainder of the line is the primitive value (if present).
 - Nested object: "key:" with nothing after colon opens a nested object. If this is:
@@ -610,7 +1025,7 @@ These sketches illustrate structure and common decoding helpers. They are inform
     - Else if a colon appears → object with first field on hyphen line.
     - Else → primitive token.
 
-### 20.6 Blank-Line Handling
+### B.6 Blank-Line Handling
 
 - Track blank lines during scanning with line numbers and depth.
 - For arrays/tabular rows:
@@ -619,9 +1034,20 @@ These sketches illustrate structure and common decoding helpers. They are inform
 - Outside arrays/tabular rows:
   - Blank lines SHOULD be ignored (do not affect root-form detection or object boundaries).
 
-## 21. Test Suite and Compliance (Informative)
+## Appendix C: Test Suite and Compliance (Informative)
 
-Implementations are encouraged to validate against a comprehensive test suite covering:
+### Reference Test Suite
+
+A language-agnostic reference test suite is maintained at:
+https://github.com/toon-format/spec/tree/main/tests
+
+The test suite is versioned alongside this specification. Implementations are encouraged to validate against this test suite, but conformance is determined solely by adherence to the normative requirements in Sections 1-16 and Section 19 of this specification. Test coverage does not define the specification; the specification defines conformance.
+
+The reference test suite provides validation for implementations but is not exhaustive. Implementers remain responsible for ensuring their implementations conform to all normative requirements.
+
+### Test Coverage
+
+The reference test suite covers:
 - Primitive encoding/decoding, quoting, control-character escaping.
 - Object key encoding/decoding and order preservation.
 - Primitive arrays (inline), empty arrays.
@@ -629,57 +1055,60 @@ Implementations are encouraged to validate against a comprehensive test suite co
 - Tabular detection and formatting, including delimiter variations.
 - Mixed arrays and objects-as-list-items behavior, including nested arrays and objects.
 - Whitespace invariants (no trailing spaces/newline).
-- Normalization (BigInt, Date, undefined, NaN/Infinity, functions, symbols).
+- Canonical number formatting (no exponent, no trailing zeros, no leading zeros).
 - Decoder strict-mode errors: count mismatches, invalid escapes, missing colon, delimiter mismatches, indentation errors, blank-line handling.
 
-## 22. TOON Core Profile (Normative Subset)
+Note: Host-type normalization tests (e.g., BigInt, Date, Set, Map) are language-specific and maintained in implementation repositories. See Appendix G for normalization guidance.
 
-This profile captures the most common, memory-friendly rules.
+## Appendix D: Document Changelog (Informative)
 
-- Character set: UTF-8; LF line endings.
-- Indentation: 2 spaces per level (configurable indentSize).
-  - Strict mode: leading spaces MUST be a multiple of indentSize; tabs in indentation MUST error.
-- Keys:
-  - Unquoted if they match ^[A-Za-z_][\w.]*$; otherwise quoted.
-  - A colon MUST follow a key.
-- Strings:
-  - Only these escapes allowed in quotes: \\, \", \n, \r, \t.
-  - Quote if empty; leading/trailing whitespace; equals true/false/null; numeric-like; contains colon/backslash/quote/brackets/braces/control char; contains the relevant delimiter (active inside arrays, document otherwise); equals "-" or starts with "-".
-- Numbers:
-  - Encoder emits non-exponential decimal; -0 → 0.
-  - Decoder accepts decimal and exponent forms; tokens with forbidden leading zeros decode as strings.
-- Arrays and headers:
-  - Header: [#?N[delim?]] where delim is absent (comma), HTAB (tab), or "|" (pipe).
-  - Keyed header: key[#?N[delim?]]:. Optional fields: {f1<delim>f2}.
-  - Primitive arrays inline: key[N]: v1<delim>v2. Empty arrays: key[0]: (no values).
-  - Tabular arrays: key[N]{fields}: then N rows at depth +1.
-  - Otherwise list form: key[N]: then N items, each starting with "- ".
-- Delimiters:
-  - Only split on the active delimiter from the nearest header. Non-active delimiters never split.
-- Objects as list items:
-  - "- value" (primitive), "- [M]: …" (inline array), or "- key: …" (object).
-  - If first field is "- key:" with nested object: nested fields at +2; subsequent sibling fields at +1.
-- Root form:
-  - Root array if the first depth-0 line is a header (per Section 6).
-  - Root primitive if exactly one non-empty line and it is not a header or key-value.
-  - Otherwise object.
-- Strict mode checks:
-  - All count/width checks; missing colon; invalid escapes; indentation multiple-of-indentSize; delimiter mismatches via count checks; blank lines inside arrays/tabular rows; empty input.
+### v1.4 (2025-11-05)
 
-## 23. Versioning and Extensibility
+- Removed JavaScript-specific normalization details; replaced with language-agnostic requirements (Section 3).
+- Defined canonical number format for encoders and decoder acceptance rules (Section 2).
+- Added Appendix G with host-type normalization examples for Go, JavaScript, Python, and Rust.
+- Clarified non-strict mode tab handling as implementation-defined (Section 12).
+- Expanded regex notation for cross-language clarity (Section 7.3).
 
-- Backward-compatible evolutions SHOULD preserve current headers, quoting rules, and indentation semantics.
-- Reserved/structural characters (colon, brackets, braces, hyphen) MUST retain current meanings.
-- Future work (non-normative): schemas, comments/annotations, additional delimiter profiles, optional \uXXXX escapes (if added, must be precisely defined).
+### v1.3 (2025-10-31)
 
-## 24. Acknowledgments and License
+- Added numeric precision requirements: JavaScript implementations SHOULD use Number.toString() precision (15-17 digits), all implementations MUST preserve round-trip fidelity (Section 2).
+- Added RFC 5234 core rules (ALPHA, DIGIT, DQUOTE, HTAB, LF, SP) to ABNF grammar definitions (Section 6).
 
-- Credits: Author and contributors; ports in other languages (Elixir, PHP, Python, Ruby, Java, .NET, Swift, Go).
-- License: MIT (see repository for details).
+### v1.2 (2025-10-29)
+
+- Clarified delimiter scoping behavior between array headers.
+- Tightened strict-mode indentation requirements: leading spaces MUST be exact multiples of indentSize; tabs in indentation MUST error.
+- Defined blank-line and trailing-newline decoding behavior with explicit skipping rules outside arrays.
+- Clarified hyphen-based quoting: "-" or any string starting with "-" MUST be quoted.
+- Clarified BigInt normalization: values outside safe integer range are converted to quoted decimal strings.
+- Clarified row/key disambiguation: uses first unquoted delimiter vs colon position.
+
+### v1.1 (2025-10-29)
+
+Added strict-mode rules, delimiter-aware parsing, and decoder options (indent, strict).
+
+### v1.0 (2025-10-28)
+
+Initial encoding, normalization, and conformance rules.
+
+## Appendix E: Acknowledgments and License
+
+### Author
+
+This specification was created and is maintained by Johann Schopplich, who also maintains the reference TypeScript/JavaScript implementation.
+
+### Community Implementations
+
+Implementations of TOON in other languages have been created by community members. For a complete list with repository links and maintainer information, see the [Other Implementations](https://github.com/toon-format/toon#other-implementations) section of the README.
+
+### License
+
+This specification and reference implementation are released under the MIT License (see repository for details).
 
 ---
 
-Appendix: Cross-check With Reference Behavior (Informative)
+## Appendix F: Cross-check With Reference Behavior (Informative)
 
 - The reference encoder/decoder test suites implement:
   - Safe-unquoted string rules and delimiter-aware quoting (document vs active delimiter).
@@ -689,3 +1118,145 @@ Appendix: Cross-check With Reference Behavior (Informative)
   - Objects-as-list-items parsing (+2 nested object rule; +1 siblings).
   - Whitespace invariants for encoding and strict-mode indentation enforcement for decoding.
   - Blank-line handling and trailing-newline acceptance.
+
+## Appendix G: Host Type Normalization Examples (Informative)
+
+This appendix provides non-normative guidance on how implementations in different programming languages MAY normalize host-specific types to the JSON data model before encoding. The normative requirement is in Section 3: implementations MUST normalize non-JSON types to the JSON data model and MUST document their normalization policy.
+
+### G.1 Go
+
+Go implementations commonly normalize the following host types:
+
+Numeric Types:
+- `big.Int`: If within `int64` range, convert to number. Otherwise, convert to quoted decimal string per lossless policy.
+- `math.Inf()`, `math.NaN()`: Convert to `null`.
+
+Temporal Types:
+- `time.Time`: Convert to ISO 8601 string via `.Format(time.RFC3339)` or `.Format(time.RFC3339Nano)`.
+
+Collection Types:
+- `map[K]V`: Convert to object. Keys MUST be strings or convertible to strings via `fmt.Sprint`.
+- `[]T` (slices): Preserve as array.
+
+Struct Types:
+- Structs with exported fields: Convert to object using JSON struct tags if present.
+
+Non-Serializable Types:
+- `nil`: Maps to `null`.
+- Functions, channels, `unsafe.Pointer`: Not serializable; implementations MUST error or skip these fields.
+
+### G.2 JavaScript
+
+JavaScript implementations commonly normalize the following host types:
+
+Numeric Types:
+- `BigInt`: If the value is within `Number.MIN_SAFE_INTEGER` to `Number.MAX_SAFE_INTEGER`, convert to `number`. Otherwise, convert to a quoted decimal string (e.g., `BigInt(9007199254740993)` → `"9007199254740993"`).
+- `NaN`, `Infinity`, `-Infinity`: Convert to `null`.
+- `-0`: Normalize to `0`.
+
+Temporal Types:
+- `Date`: Convert to ISO 8601 string via `.toISOString()` (e.g., `"2025-01-01T00:00:00.000Z"`).
+
+Collection Types:
+- `Set`: Convert to array by iterating entries and normalizing each element.
+- `Map`: Convert to object using `String(key)` for keys and normalizing values recursively. Non-string keys are coerced to strings.
+
+Object Types:
+- Plain objects: Enumerate own enumerable string keys in encounter order; normalize values recursively.
+
+Non-Serializable Types:
+- `undefined`, `function`, `Symbol`: Convert to `null`.
+
+### G.3 Python
+
+Python implementations commonly normalize the following host types:
+
+Numeric Types:
+- `decimal.Decimal`: Convert to `float` if representable without loss, OR convert to quoted decimal string for exact preservation (implementation policy).
+- `float('inf')`, `float('-inf')`, `float('nan')`: Convert to `null`.
+- Arbitrary-precision integers (large `int`): Emit as number if within host numeric range, OR as quoted decimal string per lossless policy.
+
+Temporal Types:
+- `datetime.datetime`, `datetime.date`, `datetime.time`: Convert to ISO 8601 string representation via `.isoformat()`.
+
+Collection Types:
+- `set`, `frozenset`: Convert to list (array).
+- `dict`: Preserve as object with string keys. Non-string keys MUST be coerced to strings.
+
+Object Types:
+- Custom objects: Extract attributes via `__dict__` or implement custom serialization; convert to object (dict) with string keys.
+
+Non-Serializable Types:
+- `None`: Maps to `null`.
+- Functions, lambdas, modules: Convert to `null`.
+
+### G.4 Rust
+
+Rust implementations commonly normalize the following host types (typically using serialization frameworks like `serde`):
+
+Numeric Types:
+- `i128`, `u128`: If within `i64`/`u64` range, emit as number. Otherwise, convert to quoted decimal string per lossless policy.
+- `f64::INFINITY`, `f64::NEG_INFINITY`, `f64::NAN`: Convert to `null`.
+
+Temporal Types:
+- `chrono::DateTime<T>`: Convert to ISO 8601 string via `.to_rfc3339()`.
+- `chrono::NaiveDate`, `chrono::NaiveTime`: Convert to ISO 8601 partial representations.
+
+Collection Types:
+- `HashSet<T>`, `BTreeSet<T>`: Convert to `Vec<T>` (array).
+- `HashMap<K, V>`, `BTreeMap<K, V>`: Convert to object. Keys MUST be strings or convertible to strings via `Display` or `ToString`.
+
+Enum Types:
+- Unit variants: Convert to string of variant name (e.g., `Color::Red` → `"Red"`).
+- Tuple/struct variants: Typically convert to object with `"type"` field and data fields per `serde` conventions.
+
+Non-Serializable Types:
+- `Option::None`: Convert to `null`.
+- `Option::Some(T)`: Unwrap and normalize `T`.
+- Function pointers, raw pointers: Not serializable; implementations MUST error or skip these fields.
+
+### G.5 General Guidance
+
+Implementations in any language SHOULD:
+1. Document their normalization policy clearly, especially for:
+   - Large or arbitrary-precision numbers (lossless string vs. approximate number)
+   - Date/time representations (ISO 8601 format details)
+   - Collection type mappings (order preservation for sets)
+2. Provide configuration options where multiple strategies are reasonable (e.g., lossless vs. approximate numeric encoding).
+3. Ensure that normalization is deterministic: encoding the same host value twice MUST produce identical TOON output.
+
+## 19. TOON Core Profile (Normative Subset)
+
+This profile captures the most common, memory-friendly rules by reference to normative sections.
+
+- Character set and line endings: As defined in §1 (Core Concepts) and §12.
+- Indentation: MUST conform to §12 (2 spaces per level by default; strict mode enforces indentSize multiples).
+- Keys and colon syntax: MUST conform to §7.2 (unquoted keys match ^[A-Za-z_][A-Za-z0-9_.]*$; quoted otherwise; colon required after keys).
+- Strings and quoting: MUST be quoted as defined in §7.2 (deterministic quoting rules for empty strings, whitespace, reserved literals, control characters, delimiters, leading hyphens, and structural tokens).
+- Escape sequences: MUST conform to §7.1 (only \\, \", \n, \r, \t are valid).
+- Numbers: Encoders MUST emit canonical form per §2; decoders MUST accept input per §4.
+- Arrays and headers: Header syntax MUST conform to §6; array encoding as defined in §9.
+- Delimiters: Delimiter scoping and quoting rules as defined in §11.
+- Objects as list items: Indentation rules as defined in §10.
+- Root form determination: As defined in §5.
+- Strict mode validation: All checks enumerated in §14.
+
+## 20. Versioning and Extensibility
+
+This specification uses semantic versioning (major.minor format). Breaking changes (incompatible with previous versions) will increment the major version number (e.g., v2.0). Minor version increments represent clarifications, additional conformance requirements, or backward-compatible additions that do not break existing conformant implementations.
+
+For a detailed version history, see Appendix D.
+
+### Extensibility
+
+- Backward-compatible evolutions SHOULD preserve current headers, quoting rules, and indentation semantics.
+- Reserved/structural characters (colon, brackets, braces, hyphen) MUST retain current meanings.
+- Future work (non-normative): schemas, comments/annotations, additional delimiter profiles, optional \uXXXX escapes (if added, must be precisely defined).
+
+## 21. Intellectual Property Considerations
+
+This specification is released under the MIT License (see repository and Appendix E for details). No patent disclosures are known at the time of publication. The authors intend this specification to be freely implementable without royalty requirements.
+
+Implementers should be aware that this is a community specification and not a formal standards-track document from a recognized standards body (such as IETF, W3C, or ISO). No formal patent review process has been conducted. Implementers are responsible for conducting their own intellectual property due diligence as appropriate for their use case.
+
+The MIT License permits free use, modification, and distribution of both this specification and conforming implementations, subject to the license terms.
